@@ -99,7 +99,6 @@ const generateCharacterBiography = async (req, res) => {
 
     lockAcquired = true;
 
-    // Ensure there are no unfinished events before generating the biography.
     const pendingEvent = await LifeEvent.findOne({
       character: characterId,
       completed: false,
@@ -142,7 +141,6 @@ const generateCharacterBiography = async (req, res) => {
       completedEvents
     );
 
-    // Only finish the life if this request still owns the biography lock.
     const updatedCharacter = await Character.findOneAndUpdate(
       {
         _id: characterId,

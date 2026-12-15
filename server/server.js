@@ -12,10 +12,10 @@ const biographyRoutes = require("./routes/biographyRoutes");
 
 const app = express();
 
-const PORT = Number(process.env.PORT) || 5000;
+const PORT = process.env.PORT;
 
 const allowedOrigins = (
-  process.env.CLIENT_URL || "http://localhost:5173"
+  process.env.CLIENT_URL
 )
   .split(",")
   .map((origin) => origin.trim())
@@ -24,7 +24,6 @@ const allowedOrigins = (
 app.use(
   cors({
     origin: (origin, callback) => {
-      // Allow requests without an Origin header (e.g. server-side tools).
       if (!origin || allowedOrigins.includes(origin)) {
         return callback(null, true);
       }
@@ -38,7 +37,6 @@ app.use(
 
 app.use(express.json({ limit: "1mb" }));
 
-// Basic server check
 app.get("/", (req, res) => {
   res.status(200).json({
     success: true,
@@ -46,7 +44,6 @@ app.get("/", (req, res) => {
   });
 });
 
-// Database health check
 app.get("/api/health", (req, res) => {
   const databaseConnected = mongoose.connection.readyState === 1;
 
@@ -57,12 +54,10 @@ app.get("/api/health", (req, res) => {
   });
 });
 
-// API routes
 app.use("/api/characters", characterRoutes);
 app.use("/api/characters", lifeEventRoutes);
 app.use("/api/biography", biographyRoutes);
 
-// Unknown routes
 app.use((req, res) => {
   res.status(404).json({
     success: false,
@@ -70,7 +65,6 @@ app.use((req, res) => {
   });
 });
 
-// Centralized error handler
 app.use((err, req, res, next) => {
   console.error("API Error:", err.message);
 
@@ -89,7 +83,6 @@ app.use((err, req, res, next) => {
   });
 });
 
-// Start server only after database connection succeeds
 const startServer = async () => {
   try {
     await connectDB();

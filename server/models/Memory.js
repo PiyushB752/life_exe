@@ -77,7 +77,6 @@ for (const field of STAT_FIELDS) {
   });
 }
 
-// Each completed event can create only one memory.
 memorySchema.index(
   { event: 1 },
   {

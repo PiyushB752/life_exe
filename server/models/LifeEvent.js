@@ -118,7 +118,6 @@ for (const field of STAT_FIELDS) {
   });
 }
 
-// A character can have only one pending event at a time.
 lifeEventSchema.index(
   { character: 1 },
   {

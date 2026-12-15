@@ -3,9 +3,7 @@ import Home from "./pages/Home";
 import CharacterCreation from "./pages/CharacterCreation";
 import Game from "./pages/Game";
 import LifeSummary from "./pages/LifeSummary";
-
 import { createCharacter } from "./services/api";
-
 import "./styles/global.css";
 
 function App() {
