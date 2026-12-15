@@ -302,4 +302,4 @@ Rather than simply generating a story, it simulates a character's life through p
 
 ## Deployed Link
 
-Live Appliaction  - 
+Live Application Link  - https://life-exe-rose.vercel.app/
