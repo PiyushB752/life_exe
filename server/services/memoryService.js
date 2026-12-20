@@ -1,6 +1,12 @@
 const mongoose = require("mongoose");
 const Memory = require("../models/Memory");
 
+const {
+  generateDocumentEmbedding,
+  DIMENSIONS,
+  MODEL,
+} = require("./embeddingService");
+
 const STAT_FIELDS = [
   "health",
   "happiness",
@@ -9,6 +15,22 @@ const STAT_FIELDS = [
   "wealth",
   "socialSkills",
 ];
+
+const buildMemoryEmbeddingText = (memory) => {
+  const effectsText = STAT_FIELDS.map(
+    (stat) => `${stat}: ${memory.effects?.[stat] ?? 0}`
+  ).join(", ");
+
+  return `
+Life experience:
+Age: ${memory.age}
+Event: ${memory.title}
+Description: ${memory.description || "No description provided."}
+Decision: ${memory.selectedChoice}
+Decision mode: ${memory.decisionMode}
+Stat effects: ${effectsText}
+  `.trim();
+};
 
 const saveMemory = async (character, event, choice, session) => {
   if (
@@ -57,11 +79,99 @@ const saveMemory = async (character, event, choice, session) => {
     selectedChoice: choice.text.trim().slice(0, 300),
     decisionMode: event.decisionMode,
     effects,
+    embeddingStatus: "pending",
   });
 
   await memory.save(session ? { session } : {});
 
   return memory;
+};
+
+const generateMemoryEmbedding = async (memoryId) => {
+  if (!mongoose.isValidObjectId(memoryId)) {
+    return {
+      success: false,
+      error: "A valid memory ID is required.",
+    };
+  }
+
+  const memory = await Memory.findById(memoryId);
+
+  if (!memory) {
+    return {
+      success: false,
+      error: "Memory not found.",
+    };
+  }
+
+  if (memory.embeddingStatus === "embedded") {
+    return {
+      success: true,
+      alreadyEmbedded: true,
+      memoryId: memory._id,
+    };
+  }
+
+  try {
+    const embeddingText = buildMemoryEmbeddingText(memory);
+
+    const embedding = await generateDocumentEmbedding(embeddingText);
+
+    if (
+      !Array.isArray(embedding) ||
+      embedding.length !== DIMENSIONS ||
+      !embedding.every(Number.isFinite)
+    ) {
+      throw new Error("Generated embedding has invalid dimensions or values.");
+    }
+
+    const result = await Memory.updateOne(
+      {
+        _id: memory._id,
+        embeddingStatus: { $ne: "embedded" },
+      },
+      {
+        $set: {
+          embedding,
+          embeddingStatus: "embedded",
+          embeddingModel: MODEL,
+          embeddingDimensions: DIMENSIONS,
+          embeddedAt: new Date(),
+          embeddingError: null,
+        },
+      }
+    );
+
+    return {
+      success: true,
+      memoryId: memory._id,
+      dimensions: DIMENSIONS,
+      alreadyEmbedded: result.modifiedCount === 0,
+    };
+  } catch (error) {
+    const errorMessage = String(
+      error?.message || "Unknown embedding error."
+    ).slice(0, 500);
+
+    await Memory.updateOne(
+      {
+        _id: memory._id,
+        embeddingStatus: { $ne: "embedded" },
+      },
+      {
+        $set: {
+          embeddingStatus: "failed",
+          embeddingError: errorMessage,
+        },
+      }
+    );
+
+    return {
+      success: false,
+      memoryId: memory._id,
+      error: errorMessage,
+    };
+  }
 };
 
 const getCharacterMemories = async (characterId) => {
@@ -76,4 +186,6 @@ const getCharacterMemories = async (characterId) => {
 module.exports = {
   saveMemory,
   getCharacterMemories,
+  generateMemoryEmbedding,
+  buildMemoryEmbeddingText,
 };

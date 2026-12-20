@@ -66,7 +66,7 @@ const generateCharacterBiography = async (req, res) => {
         },
       },
       {
-        new: true,
+        returnDocument: "after",
         runValidators: true,
       }
     );
@@ -160,7 +160,7 @@ const generateCharacterBiography = async (req, res) => {
         },
       },
       {
-        new: true,
+        returnDocument: "after",
         runValidators: true,
       }
     );

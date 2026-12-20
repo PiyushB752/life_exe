@@ -1,12 +1,16 @@
 const mongoose = require("mongoose");
 const Character = require("../models/Character");
 const LifeEvent = require("../models/LifeEvent");
+const Memory = require("../models/Memory");
+
 const { generateLifeEvent } = require("../services/lifeEngine");
 const { getAutopilotDecision } = require("../services/autopilotService");
 const { calculateAgeProgression } = require("../services/ageService");
+
 const {
   saveMemory,
   getCharacterMemories,
+  generateMemoryEmbedding,
 } = require("../services/memoryService");
 
 const STAT_FIELDS = [
@@ -309,11 +313,17 @@ const applyChoice = async (
         memory,
       };
     });
-
-    return result;
   } finally {
     await session.endSession();
   }
+
+  const embeddingResult = await generateMemoryEmbedding(
+    result.memory._id
+  );
+
+  result.memory = await Memory.findById(result.memory._id);
+  result.embedding = embeddingResult;
+  return result;
 };
 
 const chooseLifeEvent = async (req, res) => {

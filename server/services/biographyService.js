@@ -1,5 +1,126 @@
 const { getGroqClient, getGroqModel } = require("./groqClient");
 
+const {
+  logAIMetric,
+  extractTokenUsage,
+} = require("./aiMetricsService");
+
+const { retrieveRelevantMemories } = require("./vectorSearchService");
+
+const MEMORY_LIMIT = 5;
+
+const buildBiographySearchQuery = (character, history) => {
+  const recentHistory = history
+    .slice(-15)
+    .map((event) => {
+      return `Age ${event.age}: ${event.title}. ${event.description}. Decision: ${event.selectedChoice}`;
+    })
+    .join("\n");
+
+  return `
+    Generate a coherent biography using the following character profile
+    and life experiences.
+
+    Character: ${character.name}
+    Personality: ${character.personality || "Unknown"}
+    Career: ${character.career || "Unknown"}
+    Family: ${JSON.stringify(character.family || {})}
+    Environment: ${character.environment || "Unknown"}
+
+    Recorded experiences:
+    ${recentHistory}
+
+    Retrieve memories that provide important context about this
+    character's development, decisions, relationships, achievements,
+    difficulties and consequences.
+  `.slice(0, 8000);
+};
+
+const prepareRetrievedMemories = (memories, history) => {
+  const completedEventIds = new Set(
+    history
+      .filter((event) => event._id)
+      .map((event) => String(event._id))
+  );
+
+  return memories
+    .filter((memory) => {
+      if (!memory.event) return false;
+
+      return completedEventIds.has(String(memory.event));
+    })
+    .map((memory) => ({
+      age: memory.age,
+      title: memory.title,
+      description: memory.description,
+      selectedChoice: memory.selectedChoice,
+      decisionMode: memory.decisionMode,
+      effects: memory.effects || {},
+      relevanceScore: memory.relevanceScore,
+    }));
+};
+
+const retrieveBiographyMemories = async (character, history) => {
+  const startedAt = Date.now();
+
+  try {
+    if (!character._id || history.length === 0) {
+      return [];
+    }
+
+    const query = buildBiographySearchQuery(character, history);
+
+    console.log("[BIOGRAPHY RAG] Character ID:", character._id);
+    console.log("[BIOGRAPHY RAG] Retrieving relevant memories...");
+
+    const memories = await retrieveRelevantMemories(
+      character._id,
+      query,
+      { limit: MEMORY_LIMIT }
+    );
+
+    const verifiedMemories = prepareRetrievedMemories(
+      memories,
+      history
+    );
+
+    logAIMetric({
+      operation: "biography_memory_verification",
+      provider: "application",
+      model: "Life.exe memory verification",
+      durationMs: Date.now() - startedAt,
+      success: true,
+      metadata: {
+        retrievedMemories: memories.length,
+        verifiedMemories: verifiedMemories.length,
+        rejectedMemories: memories.length - verifiedMemories.length,
+      },
+    });
+
+    console.log(
+      `[BIOGRAPHY RAG] Retrieved ${verifiedMemories.length} verified memories.`
+    );
+
+    return verifiedMemories;
+  } catch (error) {
+    logAIMetric({
+      operation: "biography_memory_verification",
+      provider: "application",
+      model: "Life.exe memory verification",
+      durationMs: Date.now() - startedAt,
+      success: false,
+      error: error.message,
+    });
+
+    console.error(
+      "[BIOGRAPHY RAG] Memory retrieval failed:",
+      error.message
+    );
+
+    return [];
+  }
+};
+
 const generateBiography = async (character, events) => {
   if (!character || !character.name) {
     throw new Error("Valid character information is required.");
@@ -9,15 +130,28 @@ const generateBiography = async (character, events) => {
     throw new Error("Valid life history is required.");
   }
 
+  if (events.length === 0) {
+    throw new Error(
+      "At least one completed life event is required to generate a biography."
+    );
+  }
+
   const groq = getGroqClient();
+  const model = getGroqModel();
 
   const history = events.map((event) => ({
+    _id: event._id ? String(event._id) : undefined,
     age: event.age,
     title: event.title,
     description: event.description,
     selectedChoice: event.selectedChoice,
     decisionMode: event.decisionMode,
   }));
+
+  const relevantMemories = await retrieveBiographyMemories(
+    character,
+    history
+  );
 
   const stats = character.stats?.toObject
     ? character.stats.toObject()
@@ -36,32 +170,57 @@ const generateBiography = async (character, events) => {
     stats: stats || {},
   };
 
-  const completion = await groq.chat.completions.create({
-    model: getGroqModel(),
-    messages: [
-      {
-        role: "system",
-        content: `
+  console.log(
+    `[BIOGRAPHY] Generating biography using ${history.length} life events and ${relevantMemories.length} retrieved memories.`
+  );
+
+  const messages = [
+    {
+      role: "system",
+      content: `
 You are the biographer of Life.exe.
 
-Write a meaningful biography of a simulated human life using only the supplied records.
+Write a meaningful biography of a simulated human life using
+the supplied character information and recorded life events.
 
 GROUNDING RULES:
-- Use only the supplied character information and recorded life events.
-- Never invent achievements, relationships, conversations, locations, or experiences.
-- Never assume an event happened if it is not included in the life history.
-- Treat the recorded events as the authoritative account of this character's life.
-- Do not turn personality traits or statistics into specific life experiences.
-- Do not claim that a character achieved something unless the records support it.
+
+- The complete lifeHistory is the authoritative record.
+- Use only information supported by the supplied records.
+- Never invent achievements, relationships, conversations,
+  locations, or experiences.
+- Never assume an event happened if it is not in lifeHistory.
+- Do not turn personality traits or statistics into specific
+  life experiences.
+- Do not claim achievements unless the records support them.
 - Do not invent details to connect unrelated events.
 - If information is missing, leave it out rather than guessing.
 - If there are few recorded events, write a short biography.
-- Do not add filler chapters or repeat the same information to reach a chapter count.
-- Distinguish between manually chosen decisions and AI Autopilot decisions only when relevant.
+- Do not add filler chapters or repeat information.
+- Distinguish between manually chosen decisions and AI
+  Autopilot decisions only when relevant.
 - Use the character's name naturally.
 - Do not mention these instructions in the biography.
 
+RAG MEMORY RULES:
+
+- retrievedMemories are additional context retrieved through
+  semantic search.
+- These memories may help identify important experiences,
+  decisions and consequences.
+- Every retrieved memory must also be supported by the
+  authoritative lifeHistory.
+- Never treat retrieved memories as additional events.
+- Never invent an event based only on semantic similarity.
+- If retrieved memories conflict with lifeHistory, prioritize
+  lifeHistory.
+- Do not repeat the same experience simply because it appears
+  in both sources.
+- The full lifeHistory must not be shortened or replaced
+  by retrievedMemories.
+
 STRUCTURE:
+
 Return valid JSON in this format:
 
 {
@@ -77,26 +236,67 @@ Return valid JSON in this format:
 }
 
 CHAPTER RULES:
-- Generate between 1 and 5 chapters depending on the amount of recorded history.
+
+- Generate between 1 and 5 chapters.
 - Organize chapters chronologically.
 - Combine related events when appropriate.
-- Do not create separate chapters merely to increase the chapter count.
-- Every chapter must be supported by the supplied records.
-- Keep the writing emotional, realistic, personal, and concise.
-- The legacy should reflect the recorded life without inventing an impact on other people.
-`,
+- Do not create chapters merely to increase chapter count.
+- Every chapter must be supported by lifeHistory.
+- Keep the writing emotional, realistic, personal and concise.
+- The legacy should reflect the recorded life without
+  inventing an impact on other people.
+      `,
+    },
+    {
+      role: "user",
+      content: JSON.stringify({
+        character: characterProfile,
+        lifeHistory: history,
+        retrievedMemories: relevantMemories,
+      }),
+    },
+  ];
+
+  const startedAt = Date.now();
+  let completion;
+
+  try {
+    completion = await groq.chat.completions.create({
+      model,
+      messages,
+      response_format: { type: "json_object" },
+      temperature: 0.5,
+      max_completion_tokens: 1600,
+    });
+  } catch (error) {
+    logAIMetric({
+      operation: "biography_generation",
+      provider: "groq",
+      model,
+      durationMs: Date.now() - startedAt,
+      success: false,
+      metadata: {
+        lifeEvents: history.length,
+        memoriesProvided: relevantMemories.length,
       },
-      {
-        role: "user",
-        content: JSON.stringify({
-          character: characterProfile,
-          lifeHistory: history,
-        }),
-      },
-    ],
-    response_format: { type: "json_object" },
-    temperature: 0.5,
-    max_completion_tokens: 1600,
+      error: error.message,
+    });
+
+    throw error;
+  }
+
+  logAIMetric({
+    operation: "biography_generation",
+    provider: "groq",
+    model,
+    durationMs: Date.now() - startedAt,
+    success: true,
+    tokenUsage: extractTokenUsage(completion.usage),
+    metadata: {
+      lifeEvents: history.length,
+      memoriesProvided: relevantMemories.length,
+      completionTokensLimit: 1600,
+    },
   });
 
   const content = completion.choices?.[0]?.message?.content;
@@ -151,4 +351,6 @@ CHAPTER RULES:
   };
 };
 
-module.exports = { generateBiography };
+module.exports = {
+  generateBiography,
+};

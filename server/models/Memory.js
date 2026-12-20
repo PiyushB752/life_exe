@@ -9,6 +9,19 @@ const STAT_FIELDS = [
   "socialSkills",
 ];
 
+const EMBEDDING_DIMENSIONS = Number(
+  process.env.GOOGLE_EMBEDDING_DIMENSIONS || 768
+);
+
+if (
+  !Number.isInteger(EMBEDDING_DIMENSIONS) ||
+  EMBEDDING_DIMENSIONS !== 768
+) {
+  throw new Error(
+    "GOOGLE_EMBEDDING_DIMENSIONS must be 768 to match the Atlas vector index."
+  );
+}
+
 const memorySchema = new mongoose.Schema(
   {
     character: {
@@ -63,6 +76,44 @@ const memorySchema = new mongoose.Schema(
       wealth: { type: Number, default: 0 },
       socialSkills: { type: Number, default: 0 },
     },
+    embedding: {
+      type: [Number],
+      default: undefined,
+      validate: {
+        validator: (values) =>
+          values === undefined ||
+          (values.length === EMBEDDING_DIMENSIONS &&
+            values.every(Number.isFinite)),
+        message: `Embedding must contain exactly ${EMBEDDING_DIMENSIONS} finite numbers.`,
+      },
+    },
+    embeddingStatus: {
+      type: String,
+      enum: ["pending", "processing", "embedded", "failed"],
+      default: "pending",
+      index: true,
+    },
+    processingAt: {
+      type: Date,
+      default: null,
+    },
+    embeddingModel: {
+      type: String,
+      default: null,
+    },
+    embeddingDimensions: {
+      type: Number,
+      default: null,
+    },
+    embeddedAt: {
+      type: Date,
+      default: null,
+    },
+    embeddingError: {
+      type: String,
+      default: null,
+      maxlength: 500,
+    },
   },
   { timestamps: true }
 );
@@ -84,5 +135,15 @@ memorySchema.index(
     name: "one_memory_per_event",
   }
 );
+
+memorySchema.index({
+  character: 1,
+  embeddingStatus: 1,
+});
+
+memorySchema.index({
+  embeddingStatus: 1,
+  processingAt: 1,
+});
 
 module.exports = mongoose.model("Memory", memorySchema);
