@@ -495,4 +495,4 @@ Rather than simply generating stories, it maintains a persistent simulation with
 
 ## Live Application
 
-Live Appliaction  - 
+Live Application - https://life-exe-rose.vercel.app/ 
