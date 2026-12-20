@@ -4,7 +4,7 @@
 
 What if you could simulate an entire human life with AI?
 
-Life.exe is an AI-powered human life simulation application where users create a virtual character and experience life from birth to old age. Using Large Language Models (LLMs), the application generates personalized life events, makes autonomous decisions through AI Autopilot, remembers past experiences, and creates a final biography based on the character's journey.
+Life.exe is an AI-powered human life simulation application where users create a virtual character and experience life from birth to old age. Using Large Language Models (LLMs), the application generates personalized life events, makes decisions through AI Autopilot, remembers past experiences, and creates a final biography based on the character's journey.
 
 Unlike a traditional story generator, Life.exe maintains persistent character state, retrieves relevant past experiences, and uses previous decisions to influence future events.
 
@@ -13,7 +13,9 @@ The project combines full-stack development, Generative AI, Retrieval-Augmented 
 ## Features
 
 ### 1. Character Creation
+
 Create a virtual human character by defining:
+
 - Name and gender
 - Physical appearance
 - Personality
@@ -23,30 +25,35 @@ Create a virtual human character by defining:
 Each character maintains an independent profile, life history, and memory system.
 
 ### 2. AI Life Event Generation
-- Generates realistic, age-appropriate life events.
+
+- Generates personalized, age-appropriate life events.
 - Considers personality, family background, environment, and current statistics.
 - Generates three meaningful choices for each event.
 - Uses previous experiences to maintain continuity.
 - Validates AI-generated JSON before accepting an event.
 - Includes fallback events when AI generation fails.
+- Checks event titles against completed events to reduce repetition.
 
 ### 3. Interactive Decision Making
+
 - Choose how your character responds to life events.
 - Every decision affects the character's statistics.
 - Decisions and their consequences are permanently recorded.
 - Character statistics are updated through backend-controlled logic.
 
 ### 4. AI Autopilot
+
 Let AI make decisions on behalf of your character.
 
 The Autopilot agent:
+
 - Observes the character's current profile and statistics.
 - Retrieves relevant past memories.
 - Evaluates available choices using an LLM.
 - Selects a valid choice and provides a reason.
 - Uses a bounded reasoning loop with validation and limited iterations.
 
-The AI recommends a decision; the backend validates and executes it.
+The AI recommends a decision; the backend validates and executes it. The agent cannot directly modify database records.
 
 ### 5. Character Statistics
 
@@ -84,6 +91,7 @@ Players control when to advance their character's age.
 Life.exe stores completed experiences and decisions in MongoDB.
 
 Each memory contains:
+
 - Character and event references
 - Age and event details
 - Selected decision
@@ -102,6 +110,7 @@ This allows the AI to consider previous experiences instead of treating every ev
 Life.exe integrates RAG into its event generation and biography workflows.
 
 The process:
+
 1. Convert the current context into a query embedding.
 2. Retrieve relevant memories from MongoDB Atlas.
 3. Filter memories by character and embedding status.
@@ -115,6 +124,7 @@ For biographies, retrieved memories are additionally checked against the authori
 At the end of a character's life, the application generates a personalized biography.
 
 The biography uses:
+
 - Character profile and personality
 - Complete chronological life history
 - Previous decisions and consequences
@@ -232,9 +242,12 @@ Life.exe/
     │   └── aiMetricsService.js
     │
     ├── scripts/
-    │   └── testLLMReliability.js
+    │   ├── backfillMemoryEmbeddings.js
+    │   ├── checkMemoryStatus.js
+    │   ├── testEmbedding.js
+    │   ├── testLLMReliability.js
+    │   └── testVectorSearch.js
     │
-    ├── .env
     ├── server.js
     └── package.json
 ```
@@ -248,7 +261,7 @@ Life.exe/
        Generate Life Event
               |
               v
-       Retrieve Relevant Memories
+    Retrieve Relevant Memories
               |
               v
        Present Three Choices
@@ -260,28 +273,28 @@ Life.exe/
        Validate Decision
               |
               v
-       Update Character Stats
+      Update Character Stats
               |
               v
-       Save Life Event and Memory
+   Save Life Event and Memory
               |
               v
-       Generate Memory Embedding
+    Generate Memory Embedding
               |
               v
-       Store Vector in MongoDB
+      Store Vector in MongoDB
               |
               v
-       Generate Next Life Event
+      Generate Next Life Event
               |
               v
-       Advance Character Age
+      Advance Character Age
               |
               v
-       Repeat Throughout Life
+    Repeat Throughout Life
               |
               v
-       Generate Final Biography
+     Generate Final Biography
 ```
 
 ## AI Architecture
@@ -291,12 +304,13 @@ Life.exe/
 The event generation service sends the character profile, current statistics, relevant memories, and recent completed events to an LLM.
 
 The LLM generates:
-- A unique life event
+
+- A life event
 - A description of the situation
 - Three meaningful choices
 - Six statistical effects for each choice
 
-The backend validates the response, checks for duplicate event titles, and retries rejected generations within configured limits.
+The backend validates the response, checks event titles against completed events, and retries rejected generations within configured limits.
 
 ### 2. AI Autopilot — Agentic Workflow
 
@@ -328,6 +342,7 @@ The agent has a limited number of reasoning iterations and cannot directly modif
 Completed life experiences are converted into textual representations and embedded using Google's `gemini-embedding-001` model.
 
 The application uses:
+
 - 768-dimensional embeddings
 - `RETRIEVAL_DOCUMENT` for stored memories
 - `RETRIEVAL_QUERY` for retrieval queries
@@ -404,13 +419,13 @@ Never commit actual API keys or database credentials.
 
 Create a Vector Search index on the `memories` collection.
 
-Index name:
+**Index name:**
 
 ```text
 life_memory_vector_index
 ```
 
-Index definition:
+**Index definition:**
 
 ```json
 {
@@ -481,7 +496,7 @@ Open the local Vite URL displayed in your terminal.
 - Persistent, character-specific AI memory
 - Bounded agentic AI workflows
 - Context-aware content generation
-- Duplicate event detection
+- Duplicate event title detection
 - Retry mechanisms and fallback handling
 - AI latency and token-usage monitoring
 
@@ -495,4 +510,4 @@ Rather than simply generating stories, it maintains a persistent simulation with
 
 ## Live Application
 
-Live Application - https://life-exe-rose.vercel.app/ 
+[Try Life.exe](https://life-exe-rose.vercel.app/)
